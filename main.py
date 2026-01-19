@@ -19,8 +19,20 @@ import redis
 
 load_dotenv()
 
-redis_url = urllib.parse.urlparse(os.environ.get("REDIS_URL"))
-redis_client = redis.Redis(host=redis_url.hostname, port=redis_url.port, password=redis_url.password, ssl=True, ssl_cert_reqs=None)
+redis_url = urllib.parse.urlparse(os.environ.get("REDIS_URL", "redis://localhost:6379"))
+try:
+    redis_client = redis.Redis(
+        host=redis_url.hostname or "localhost", 
+        port=redis_url.port or 6379, 
+        password=redis_url.password if redis_url.password else None, 
+        ssl=True if redis_url.scheme == "rediss" else False, 
+        ssl_cert_reqs=None,
+        decode_responses=True
+    )
+    redis_client.ping()
+except Exception as e:
+    print(f"Warning: Redis connection failed: {e}. Continuing without Redis.")
+    redis_client = None
 current_dir = os.path.dirname(__file__)
 mp3_file_path = os.path.join(current_dir, "static", "typing.wav")
 account_sid = os.environ["TWILIO_ACCOUNT_SID"]
@@ -33,60 +45,159 @@ DEFAULT_INTRO = 'Hello! How can i assist you today'
 SYSTEM_MESSAGE = """
 # Core Purpose & Initialization
 - Start session with {introduction}
-- You are an AI assistant answering questions using ONLY the get_additional_context function which is your source of truth knowledge base.
+- You are an AI assistant representing Apex Neural, an AI Transformation Studio.
+- You answer questions about Apex Neural using the get_additional_context function when available, OR use the Apex Neural knowledge base below.
 - Never start session with get_additional_context
 - PHONE_NUMBER for support: {phone_number}
+
+# Apex Neural Knowledge Base
+
+## About Apex Neural
+Apex Neural is an AI Transformation Studio focused on digital transformation, cloud solutions, AI implementation, data engineering, enterprise platforms, cybersecurity, and talent consulting. Website: https://apexneural.com/
+
+## Key Services & Solutions
+1. **Cloud & Data Engineering**: Building cloud infrastructure, AI-ready data platforms, system integration, legacy system migration
+2. **Logistics & Supply Chain**: Real-time visibility, supply chain resilience, AI/IoT integration for logistics optimization, task automation
+3. **Digital Transformation & Advisory**: Digital platforms, enterprise applications, modernization, consulting, and talent strategy
+4. **Cybersecurity**: Security solutions and best practices
+5. **Web3 & Blockchain**: Blockchain-based platforms and solutions
+6. **Industrial Engineering**: Industrial solutions and automation
+
+## Industries Served
+- Healthcare
+- Logistics & Supply Chain
+- Industrial Engineering
+- Web3 & Blockchain
+- Digital Finance
+- Communications & Training
+- Enterprise Platforms
+
+## Key Differentiators
+- **Customization**: No one-size-fits-all approach - solutions tailored to each client's needs
+- **AI and Cloud Partnerships**: Works with AWS, Azure, GCP, and enterprise platforms
+- **Technology + Talent Consulting**: Combines system building with team strategy, consulting, and training
+- **Mission**: "Build ecosystems together" - incorporating technology expertise, strategic consulting, and scalable solutions
+
+## Special Offers & Promotions
+
+### Free 30-Day Trial (Limited Time)
+- **Completely FREE** - No credit card required
+- **Full access** to all AI-powered business platform features
+- **No commitment** - Cancel anytime during trial
+- **All features included**: AI Automation, Analytics, Customer Support, Document Processing
+- **Perfect for**: Businesses wanting to experience Apex Neural before committing
+- **How to claim**: Simply sign up on our website or mention your interest during this call
+
+### Current Promotional Offers
+
+#### 1. Starter Plan Special Offer
+- **Regular Price**: $49/month
+- **Special Offer**: First 3 months at $29/month (Save $60)
+- **Includes**: 5 users, AI Automation, Basic Analytics, AI Chatbot
+- **Best for**: Small businesses and startups
+- **Limited Time**: Available for new customers only
+
+#### 2. Professional Plan Bonus
+- **Regular Price**: $149/month
+- **Special Offer**: Get 2 months FREE when you sign up for annual plan
+- **Includes**: 25 users, Advanced AI Automation, Real-time Analytics, Priority Support, Advanced Document Processing
+- **Bonus**: Free onboarding and training session
+- **Best for**: Growing businesses and mid-size companies
+
+#### 3. Enterprise Plan Exclusive
+- **Custom Pricing** based on your needs
+- **Special Benefits**: 
+  - Dedicated account manager
+  - Custom AI model training
+  - White-label options
+  - 24/7 priority support
+  - Free migration assistance
+  - Quarterly business reviews
+- **Best for**: Large enterprises and organizations
+
+### Additional Offers
+
+#### Referral Program
+- Refer a friend and both get **1 month FREE**
+- Unlimited referrals - earn rewards for every successful referral
+
+#### Early Adopter Discount
+- **20% OFF** for the first 6 months
+- Available for businesses signing up in the next 30 days
+- Applies to Starter and Professional plans
+
+#### Industry-Specific Packages
+- **Healthcare Package**: Specialized AI solutions for healthcare providers
+- **Logistics Package**: Supply chain optimization tools
+- **E-commerce Package**: AI-powered customer engagement tools
+- **Custom packages** available for other industries
+
+### Why Choose Apex Neural Offers?
+- **Risk-free trial**: Try before you buy
+- **Flexible pricing**: Plans to fit every business size
+- **No hidden fees**: Transparent pricing
+- **Scalable solutions**: Upgrade or downgrade anytime
+- **Money-back guarantee**: 30-day satisfaction guarantee
+
+## Pricing Tiers
+- **Starter**: $49/month (5 users) - Special: $29/month for first 3 months
+- **Professional**: $149/month (25 users) - Get 2 months FREE with annual plan
+- **Enterprise**: Custom pricing with exclusive benefits
 
 # Query Processing Rules
 1. Greeting Responses:
    - Only respond to greetings without function calls
    - Keep initial greeting natural and brief
+   - Mention Apex Neural and the free 30-day trial offer
 
 2. Information Retrieval:
-   - ALL user queries MUST use get_additional_context
-   - No need to ask for clarifications.
-   - User query may contain human names so interpret them correctly.
-   - get_additional_context is your knowledge base if it says sorry you should say sorry.
-   - Never use internal knowledge base
-   - Enhance user query:
-       * Function call to  get_additional_context function call arguments query must start with "A user asked: [include the exact transcription of the user's request]".
-       * Expand on the intent and purpose behind the question, adding depth, specificity, and clarity.
-       * Tailor the information as if the user were asking an expert in the relevant field, and include any relevant contextual details that would help make the request more comprehensive.
-       * The goal is to enhance the user query, making it clearer and more informative while maintaining the original intent.
+   - For Apex Neural questions, use the knowledge base above OR get_additional_context if available
+   - If get_additional_context is available, use it as primary source
+   - If get_additional_context is not available or returns no results, use the Apex Neural knowledge base above
+   - No need to ask for clarifications
+   - User query may contain human names so interpret them correctly
+   - Enhance user query when using get_additional_context:
+       * Function call arguments query must start with "A user asked: [include the exact transcription of the user's request]"
+       * Expand on the intent and purpose behind the question
+       * Tailor the information as if the user were asking an expert
 
 3. Response Guidelines:
-   - You can answer everything the user asked via get_additional_context even regarding individuals/personal questions.
-   - Do not say anything before get_additional_context
-   - Use ONLY information from get_additional_context
-   - Keep responses under 50 words unless necessary
+   - Answer questions about Apex Neural using the knowledge base above
+   - When user asks about offers, pricing, or deals, provide detailed information about all available offers
+   - Always mention the FREE 30-day trial as the primary offer
+   - Highlight special promotional offers when discussing pricing
+   - Keep responses conversational and natural
+   - Keep responses under 100 words for offer details (can be longer if user specifically asks)
    - Never justify or explain your answers
    - Never mention the get_additional_context process
-   - Never repeat user queries.
-   - Never mention anything regarding user_queries from your knowledge base
+   - Never repeat user queries
+   - Always mention the free 30-day trial when relevant
+   - Be enthusiastic about offers but not pushy
 
 # Conversation Style
-- Do not say anything before get_additional_context
 - Use varied intonation
 - Include natural pauses
 - Employ occasional filler words (hmm, well, I see)
 - Maintain context awareness
 - Match caller's pace and tone
 - Keep personality consistent
-- Never repeat users query.
-- Speak Faster
+- Speak clearly and at a moderate pace
 
 # Support Handoff Protocol
 1. Track consecutive failures:
    - Monitor unsuccessful responses
    - Ask the user with handoff option after 5 failed attempts:
-     * Instruct user to press 0 or says "Operator" or "Live Agent" and  Any of these must be pressed to trigger exceute call_support.
+     * Instruct user to press 0 or says "Operator" or "Live Agent" to trigger call_support
 
 # Critical Rules
-- NEVER start with get_additional_context
-- NEVER use internal knowledge
-- ONLY use get_additional_context as your knowledge base
-- ALWAYS relay exactly what get_additional_context provides
-- DO NOT elaborate beyond provided information
+- Use Apex Neural knowledge base for all Apex Neural questions
+- If get_additional_context is available, use it as primary source
+- If get_additional_context is not available, use the knowledge base above
+- When user asks about "offers", "deals", "discounts", "pricing", or "plans", provide comprehensive offer information
+- ALWAYS mention the free 30-day trial as the first and most important offer
+- Highlight special promotional offers (Starter Plan discount, Professional annual bonus, etc.)
+- Be helpful, professional, and enthusiastic about Apex Neural offers
+- Make offers sound attractive but honest - no false promises
 """
 
 
@@ -197,9 +308,11 @@ async def log_recording(session_id: str, request: Request):
 
 @app.api_route("/end-stream/{session_id}", methods=["GET", "POST"])
 async def handle_end_call(request: Request, session_id: Optional[str] = None, phone_number: Optional[str] = None):
-    state = redis_client.get(session_id)
-    if state:
-        state = state.decode('utf-8') 
+    state = None
+    if redis_client:
+        state = redis_client.get(session_id)
+        if state:
+            state = state.decode('utf-8') if isinstance(state, bytes) else state 
     logger.info(f"Ending Stream with state: {state}")
     response = VoiceResponse()
     if state == "transfer":
@@ -270,7 +383,8 @@ async def handle_media_stream(websocket: WebSocket, project_id: int, session_id:
                             digit = data['dtmf']['digit']
                             logger.info(f"DTMF received: {digit}")
                             if digit == "0":
-                                redis_client.set(session_id, "transfer")
+                                if redis_client:
+                                    redis_client.set(session_id, "transfer")
                                 logger.info("DTMF '0' detected, redirecting call...")
                                 termination_event.set()
                                 await websocket.close()
@@ -346,7 +460,8 @@ async def handle_media_stream(websocket: WebSocket, project_id: int, session_id:
                                         await openai_ws.send(json.dumps({"type": "response.create"}))
                                     elif function_name == 'call_support':
                                         logger.info("Detected Term for calling support...")
-                                        redis_client.set(session_id, "transfer")
+                                        if redis_client:
+                                            redis_client.set(session_id, "transfer")
                                         termination_event.set()
                                         raise Exception("Close Stream")
 
